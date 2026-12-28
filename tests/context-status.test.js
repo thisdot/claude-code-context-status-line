@@ -1,6 +1,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { main, getTotalTokens, formatStatusLine, getTranscriptPathAndModel } from '../src/context-status.js';
 
 describe('getTotalTokens', () => {
@@ -159,6 +163,45 @@ describe('main', () => {
 });
 
 describe('Integration Tests', () => {
+  describe('Entry point', () => {
+    const script = fileURLToPath(new URL('../src/context-status.js', import.meta.url));
+
+    function run(file, transcriptPath) {
+      const input = JSON.stringify({
+        transcript_path: transcriptPath,
+        model: { display_name: 'Opus' }
+      });
+      return spawnSync(process.execPath, [file], { input, encoding: 'utf8', timeout: 10000 }).stdout;
+    }
+
+    function withTempDir(callback) {
+      const dir = mkdtempSync(join(tmpdir(), 'context status '));
+      try {
+        const transcriptPath = join(dir, 'transcript.jsonl');
+        writeFileSync(transcriptPath, JSON.stringify({ message: { usage: { input_tokens: 5000 } } }));
+        callback(dir, transcriptPath);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    test('should print the status line when started through a symlink, as npx does', () => {
+      withTempDir((dir, transcriptPath) => {
+        const bin = join(dir, 'claude-code-context-status-line');
+        symlinkSync(script, bin);
+        assert.strictEqual(run(bin, transcriptPath), 'Opus (5K)');
+      });
+    });
+
+    test('should print the status line when its path contains a space', () => {
+      withTempDir((dir, transcriptPath) => {
+        const copy = join(dir, 'context-status.mjs');
+        copyFileSync(script, copy);
+        assert.strictEqual(run(copy, transcriptPath), 'Opus (5K)');
+      });
+    });
+  });
+
   describe('Claude Code headless integration', () => {
     test('should process real Claude Code transcript and maintain schema compatibility', async () => {
       const { promisify } = await import('node:util');
