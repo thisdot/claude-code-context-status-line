@@ -10,8 +10,10 @@
  * @license MIT
  */
 
+import { realpathSync } from 'node:fs';
 import { readFile } from 'fs/promises';
 import { text } from 'node:stream/consumers';
+import { fileURLToPath } from 'node:url';
 import path from 'path';
 
 
@@ -110,7 +112,17 @@ function formatErrorStatusLine() {
 // Export the main API
 export { main, getTotalTokens, getTranscriptPathAndModel, formatStatusLine };
 
-// Run main only when this exact file is executed directly
-if (import.meta.url === `file://${process.argv[1]}`) {
+// npm and npx start this file through a symlink in node_modules/.bin, so
+// process.argv[1] has to be resolved before it is compared with this module.
+function isEntryPoint() {
+  try {
+    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+// Run main only when this file is the script being executed, not on import
+if (isEntryPoint()) {
   main();
 }
